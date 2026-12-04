@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -171,6 +172,16 @@ func (a *app) check(args []string, queue *store.Store) error {
 	}
 	if len(fs.Args()) != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	// Hook hot paths (--quiet-if-empty for Claude, --hook-json for Codex) stay
+	// silent during headless delegated runs and mentes-runtime executions so
+	// unrelated workers do not inherit personal overdue reminders. Manual
+	// `later check` and `later check --json` remain unaffected.
+	if (*quiet || *hookJSON) && !*jsonOutput && (os.Getenv("AGENT_RUN_HEADLESS") == "1" || os.Getenv("MENTES_RUNTIME") == "1") {
+		if *hookJSON {
+			return writeJSON(a.stdout, map[string]any{})
+		}
+		return nil
 	}
 	scope, err := resolveScope()
 	if err != nil {

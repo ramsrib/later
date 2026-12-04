@@ -100,6 +100,61 @@ func TestCheckHookJSONEmitsParseableEnvelope(t *testing.T) {
 	}
 }
 
+func TestCheckSuppressesHookPathsWhenHeadlessOrRuntime(t *testing.T) {
+	t.Setenv("LATER_STORE", filepath.Join(t.TempDir(), "items.jsonl"))
+	queue, err := store.Open(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Update(func(items []store.Item) ([]store.Item, error) {
+		return append(items, store.Item{
+			ID:        "ping",
+			Subject:   "Ping the queue",
+			Scope:     "global",
+			NotBefore: time.Now().UTC().Add(-time.Minute),
+			CreatedAt: time.Now().UTC(),
+			By:        "shell",
+		}), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, envVar := range []string{"AGENT_RUN_HEADLESS", "MENTES_RUNTIME"} {
+		t.Run(envVar, func(t *testing.T) {
+			t.Setenv(envVar, "1")
+
+			var outHook, errHook bytes.Buffer
+			if err := Run("check", []string{"--hook-json"}, queue, &outHook, &errHook); err != nil {
+				t.Fatalf("check --hook-json: %v", err)
+			}
+			got := map[string]any{}
+			if err := json.Unmarshal(outHook.Bytes(), &got); err != nil {
+				t.Fatalf("invalid JSON: %v (%s)", err, outHook.String())
+			}
+			if len(got) != 0 {
+				t.Fatalf("headless --hook-json emitted %#v, want {}", got)
+			}
+
+			var outQuiet, errQuiet bytes.Buffer
+			if err := Run("check", []string{"--quiet-if-empty"}, queue, &outQuiet, &errQuiet); err != nil {
+				t.Fatalf("check --quiet-if-empty: %v", err)
+			}
+			if outQuiet.Len() != 0 {
+				t.Fatalf("headless --quiet-if-empty emitted %q, want empty", outQuiet.String())
+			}
+
+			// Manual `later check --json` still returns due items.
+			var outJSON, errJSON bytes.Buffer
+			if err := Run("check", []string{"--json"}, queue, &outJSON, &errJSON); err != nil {
+				t.Fatalf("check --json: %v", err)
+			}
+			if !strings.Contains(outJSON.String(), "ping") {
+				t.Fatalf("manual --json unexpectedly suppressed: %s", outJSON.String())
+			}
+		})
+	}
+}
+
 func addArgs(id, subject string, extra ...string) []string {
 	return append([]string{"--global", "--in", "1m", "--id", id, "--subject", subject}, extra...)
 }
