@@ -65,7 +65,7 @@ func canonicalPath(value string) (string, error) {
 
 // origin is the agent session that ran `later add`.
 type origin struct {
-	by      string // claude, codex, or shell
+	by      string // claude, codex, agy, or shell
 	session string // the agent's own session id, when it exposes one
 	cwd     string // where the session ran, for resuming it
 }
@@ -74,11 +74,16 @@ type origin struct {
 // inherited. A Codex run started from a Claude session still carries
 // CLAUDE_CODE_SESSION_ID, and a Claude session with the Codex plugin carries
 // CODEX_COMPANION_* variables that name no Codex session, which the old
-// any-CODEX_-prefix test recorded as codex.
+// any-CODEX_-prefix test recorded as codex. Antigravity (agy) is checked before
+// Claude for the same reason: a run started from a Claude session inherits
+// Claude's variable, and the reverse nesting is the rarer one.
 func detectOrigin() origin {
 	cwd, _ := os.Getwd()
 	if id := firstEnv("CODEX_THREAD_ID", "CODEX_SESSION_ID"); id != "" {
 		return origin{by: "codex", session: id, cwd: cwd}
+	}
+	if id := os.Getenv("ANTIGRAVITY_CONVERSATION_ID"); id != "" {
+		return origin{by: "agy", session: id, cwd: cwd}
 	}
 	if id := os.Getenv("CLAUDE_CODE_SESSION_ID"); id != "" {
 		// `claude --resume` finds a session only from its own project
@@ -169,6 +174,8 @@ func resumeCommand(item store.Item) string {
 		cmd = "claude --resume " + shellQuote(item.Session)
 	case "codex":
 		cmd = "codex resume " + shellQuote(item.Session)
+	case "agy":
+		cmd = "agy --conversation " + shellQuote(item.Session)
 	}
 	if item.Session == "" || cmd == "" {
 		return ""

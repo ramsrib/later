@@ -26,6 +26,10 @@ type Item struct {
 	// reader can resume it when the context to act on the item lives there.
 	Session string `json:"session,omitempty"`
 	Cwd     string `json:"cwd,omitempty"`
+	// Alert marks a condition a background job reports about itself or the
+	// machine. The hook folds alerts into one line so they cannot crowd out
+	// reminders that a session or a person left on purpose.
+	Alert bool `json:"alert,omitempty"`
 }
 
 type Store struct {

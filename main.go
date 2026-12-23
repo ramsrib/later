@@ -84,7 +84,7 @@ func containsArg(args []string, want string) bool {
 }
 
 func printHelp(w io.Writer) {
-	fmt.Fprintln(w, `later stores messages for a future Claude Code or Codex session.
+	fmt.Fprintln(w, `later stores messages for a future Claude Code, Codex or Antigravity session.
 
 Usage:
   later <command> [options]

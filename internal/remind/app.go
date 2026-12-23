@@ -12,6 +12,7 @@ import (
 )
 
 type app struct {
+	stdin  *os.File // the hook payload, for check; nil in tests that send none
 	stdout io.Writer
 	stderr io.Writer
 	now    func() time.Time
@@ -19,7 +20,7 @@ type app struct {
 
 // Run dispatches a reminder command.
 func Run(name string, args []string, queue *store.Store, stdout, stderr io.Writer) error {
-	a := &app{stdout: stdout, stderr: stderr, now: time.Now}
+	a := &app{stdin: os.Stdin, stdout: stdout, stderr: stderr, now: time.Now}
 	switch name {
 	case "add":
 		return a.add(args, queue)

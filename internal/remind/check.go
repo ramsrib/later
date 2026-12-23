@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,7 +17,7 @@ import (
 )
 
 func (a *app) add(args []string, queue *store.Store) error {
-	fs := newFlagSet("add", `later add --subject S [--body B|-] (--at TIME | --in DUR) [--recur DUR] [--global] [--id ID [--replace]]`, a.stderr)
+	fs := newFlagSet("add", `later add --subject S [--body B|-] (--at TIME | --in DUR) [--recur DUR] [--global] [--alert] [--id ID [--replace]]`, a.stderr)
 	subject := fs.String("subject", "", "short reminder subject (required)")
 	bodyValue := fs.String("body", "", "longer detail, or - to read stdin")
 	atValue := fs.String("at", "", "RFC3339 or YYYY-MM-DD HH:MM local time")
@@ -27,6 +26,7 @@ func (a *app) add(args []string, queue *store.Store) error {
 	global := fs.Bool("global", false, "make the reminder visible in every project")
 	idValue := fs.String("id", "", "stable unique id (generated from subject by default)")
 	replace := fs.Bool("replace", false, "overwrite an outstanding reminder with the same --id instead of refusing")
+	alert := fs.Bool("alert", os.Getenv("LATER_ALERT") == "1", "file as a background job's alert, which the hook folds into one line (LATER_ALERT=1 does the same)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (a *app) add(args []string, queue *store.Store) error {
 		return fmt.Errorf("--replace needs --id: a generated id never matches an existing reminder")
 	}
 	from := detectOrigin()
-	item := store.Item{ID: id, Subject: *subject, Body: body, Scope: scope, NotBefore: notBefore.UTC(), Recur: recur, CreatedAt: now.UTC(), By: from.by, Session: from.session, Cwd: from.cwd}
+	item := store.Item{ID: id, Subject: *subject, Body: body, Scope: scope, NotBefore: notBefore.UTC(), Recur: recur, CreatedAt: now.UTC(), By: from.by, Session: from.session, Cwd: from.cwd, Alert: *alert}
 	if err := queue.Update(func(items []store.Item) ([]store.Item, error) {
 		// A done reminder is history, not a claim on its id. Refusing it muted
 		// every stable id after its first `done`: a job re-adding "x-broken" on
@@ -205,7 +205,7 @@ func (a *app) check(args []string, queue *store.Store) error {
 			return writeJSON(a.stdout, map[string]any{})
 		}
 		var buf bytes.Buffer
-		a.writeDue(&buf, due)
+		a.writeDue(&buf, due, a.currentSession(true), queue)
 		return writeJSON(a.stdout, map[string]any{
 			"hookSpecificOutput": map[string]any{
 				"hookEventName":     "UserPromptSubmit",
@@ -219,45 +219,8 @@ func (a *app) check(args []string, queue *store.Store) error {
 		}
 		return nil
 	}
-	a.writeDue(a.stdout, due)
+	a.writeDue(a.stdout, due, a.currentSession(*quiet), queue)
 	return nil
-}
-
-// writeDue renders the due list a session sees, shared by the plain-text and
-// hook-envelope paths so both agents read exactly the same summary.
-// staleAfter is how overdue an item gets before the hook stops listing it by
-// name. Showing oldest-first made every prompt repeat the same few rotten items
-// while fresh ones hid behind "...and N more".
-const staleAfter = 14 * 24 * time.Hour
-
-func (a *app) writeDue(w io.Writer, due []store.Item) {
-	now := a.now()
-	var fresh, stale []store.Item
-	for _, item := range due {
-		if now.Sub(item.NotBefore) >= staleAfter {
-			stale = append(stale, item)
-		} else {
-			fresh = append(fresh, item)
-		}
-	}
-	// Most recently due first: what just came due is what this session can act on.
-	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].NotBefore.After(fresh[j].NotBefore) })
-	fmt.Fprintf(w, "[later] %d due:\n", len(due))
-	limit := min(3, len(fresh))
-	idWidth := widestID(fresh[:limit], 16)
-	for _, item := range fresh[:limit] {
-		scopeName := scopeLabel(item.Scope)
-		when := relativeWhen(item.NotBefore, now)
-		prefix := fmt.Sprintf("  %-*s %-12s %-12s ", idWidth, item.ID, truncate(scopeName, 12), truncate(when, 12))
-		fmt.Fprintln(w, prefix+truncate(item.Subject, max(10, 100-len(prefix))))
-	}
-	if len(fresh) > limit {
-		fmt.Fprintf(w, "  ...and %d more (later list)\n", len(fresh)-limit)
-	}
-	if len(stale) > 0 {
-		fmt.Fprintf(w, "  %d stale (over %d days overdue): later list, then done, cancel or move each\n", len(stale), int(staleAfter/(24*time.Hour)))
-	}
-	fmt.Fprintln(w, "  `later show <id>` for detail · `later done <id>` when handled")
 }
 
 func (a *app) list(args []string, queue *store.Store) error {
@@ -428,6 +391,9 @@ func (a *app) show(args []string, queue *store.Store) error {
 		fmt.Fprintf(a.stdout, "Done at: %s\n", item.DoneAt.Format(time.RFC3339))
 	}
 	fmt.Fprintf(a.stdout, "By: %s\n", item.By)
+	if item.Alert {
+		fmt.Fprintln(a.stdout, "Alert: yes")
+	}
 	if item.Session != "" {
 		fmt.Fprintf(a.stdout, "Session: %s\n", item.Session)
 	}

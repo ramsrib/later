@@ -26,6 +26,8 @@ later install --codex
 # or: later install --all
 ```
 
+Antigravity (`agy`) works through its `PreInvocation` hook, which `install` does not write: have the hook run `later check --quiet-if-empty` and return the output as an `injectSteps` system message, skipping subagents (`rootConversationId` differs from `conversationId`).
+
 Hook installation merges into existing settings instead of replacing them. Claude Code uses `~/.claude/settings.json`; Codex uses `~/.codex/hooks.json`.
 
 The two agents get different commands. Claude Code injects a hook's bare stdout as context, so it runs `later check --quiet-if-empty`. Codex parses hook stdout strictly as JSON and fails the hook on anything else — `hook returned invalid user prompt submit JSON output` — so it runs `later check --hook-json`, which wraps the same summary in the `UserPromptSubmit` envelope. Installing over a hooks file that carries the other command rewrites it in place.
@@ -72,7 +74,7 @@ Session: 3f2c9a1e-…
 Resume: cd /Users/me/proj && claude --resume 3f2c9a1e-…
 ```
 
-`add` records this on its own: the session id from `CODEX_THREAD_ID` under Codex or `CLAUDE_CODE_SESSION_ID` under Claude Code, and the directory to resume from. Under Claude Code that is the session's project directory, read from its transcript, since `claude --resume` finds a session only from there. Items added from a plain shell have no session and no `Resume` line.
+`add` records this on its own: the session id from `CODEX_THREAD_ID` under Codex, `ANTIGRAVITY_CONVERSATION_ID` under Antigravity (`agy`) or `CLAUDE_CODE_SESSION_ID` under Claude Code, and the directory to resume from. Under Claude Code that is the session's project directory, read from its transcript, since `claude --resume` finds a session only from there. Items added from a plain shell have no session and no `Resume` line.
 
 `done` completes a one-shot item. For a recurring item it advances the same record to the first occurrence strictly after the current time, collapsing any missed occurrences. `cancel` permanently removes either kind.
 
@@ -85,10 +87,34 @@ A script that checks something on a schedule (a CI queue, free disk, a broken cr
 - Once `X` is done, `add --id X` re-arms it. A handled condition that comes back is reported again.
 - When the script sees the condition clear, `later done X` retires a one-shot `X` (ignore the error if there is nothing to retire). A recurring one only advances; `cancel` ends it.
 
+### What a prompt shows
+
+The hook runs on every prompt, so it prints a short block, not the whole queue:
+
+```text
+[later] 14 due:
+  check-rollout-1f2e3d api          2h overdue   (set by this session) Check the rollout metrics
+  renew-cert-9c8b7a    global       1d overdue   Renew the signing certificate
+  8 more waiting (later list), one shown per prompt; done, cancel or move it:
+    tidy-vault-5d4c3b api          36d overdue  Tidy the vault
+  4 alerts from background jobs: disk-low, queue-blocked, ci-token, load-hot
+  `later show <id>` for detail · `later done <id>` when handled
+```
+
+- Up to three reminders are named: this session's own first, then the most recently due.
+- The rest, including anything more than 14 days overdue, take turns on one line, so every reminder is named sooner or later.
+- Alerts share one line and never take a reminder's place.
+
+The session is read from the hook's payload on standard input (`session_id`, or `conversationId` under Antigravity), then from the variables above. Whose turn is next is kept in `shown.json` beside the store; deleting it only restarts the turns.
+
+### Alerts, for background jobs
+
+`add --alert`, or `LATER_ALERT=1` in the job's environment, marks a condition a job reports (a full disk, a failing check) as opposed to something a person or session left to be done. The variable suits scripts that also run where an older `later` is installed, which ignores it but would refuse the flag. Use one fixed `--id` per condition, and retire it when the condition clears, as above.
+
 ## Commands
 
 ```text
-later add --subject S [--body B|-] (--at TIME | --in DUR) [--recur DUR] [--global] [--id ID [--replace]]
+later add --subject S [--body B|-] (--at TIME | --in DUR) [--recur DUR] [--global] [--alert] [--id ID [--replace]]
 later check [--quiet-if-empty] [--json] [--hook-json]
 later list [--all] [--here] [--json]
 later show <id>

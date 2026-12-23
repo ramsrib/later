@@ -18,7 +18,7 @@ func clearAgentEnv(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, pair := range os.Environ() {
 		name, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(name, "CODEX_") || strings.HasPrefix(name, "CLAUDE") {
+		if strings.HasPrefix(name, "CODEX_") || strings.HasPrefix(name, "CLAUDE") || strings.HasPrefix(name, "ANTIGRAVITY_") {
 			t.Setenv(name, "")
 			os.Unsetenv(name)
 		}
@@ -40,6 +40,8 @@ func TestDetectOrigin(t *testing.T) {
 		{"codex started from a claude session", map[string]string{"CODEX_THREAD_ID": "t-1", "CLAUDE_CODE_SESSION_ID": "c-1"}, origin{"codex", "t-1", dir}},
 		{"codex session id fallback", map[string]string{"CODEX_SESSION_ID": "s-1"}, origin{"codex", "s-1", dir}},
 		{"older codex, sandbox marker only", map[string]string{"CODEX_SANDBOX_NETWORK_DISABLED": "1"}, origin{by: "codex"}},
+		{"agy conversation", map[string]string{"ANTIGRAVITY_CONVERSATION_ID": "a-1"}, origin{"agy", "a-1", dir}},
+		{"agy started from a claude session", map[string]string{"ANTIGRAVITY_CONVERSATION_ID": "a-1", "CLAUDE_CODE_SESSION_ID": "c-1"}, origin{"agy", "a-1", dir}},
 		{"codex home in a plain shell", map[string]string{"CODEX_HOME": "/x"}, origin{by: "shell"}},
 		{"codex plugin vars alone", map[string]string{"CODEX_COMPANION_SESSION_ID": "x"}, origin{by: "shell"}},
 	}
@@ -71,6 +73,7 @@ func TestResumeCommand(t *testing.T) {
 		{store.Item{By: "claude", Session: "abc", Cwd: "/Users/me/proj"}, "cd /Users/me/proj && claude --resume abc"},
 		{store.Item{By: "codex", Session: "t-1", Cwd: "/tmp/it's here"}, `cd '/tmp/it'\''s here' && codex resume t-1`},
 		{store.Item{By: "claude", Session: "abc"}, "claude --resume abc"},
+		{store.Item{By: "agy", Session: "a-1", Cwd: "/w"}, "cd /w && agy --conversation a-1"},
 		{store.Item{By: "claude"}, ""},
 		{store.Item{By: "shell", Session: "abc"}, ""},
 	}
