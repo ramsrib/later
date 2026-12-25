@@ -1,0 +1,96 @@
+# Release later from GitHub Actions (RELEASE.md):
+#
+#   make release                  # next patch after the last tag (BUMP=minor|major, or VERSION=v1.2.3)
+#   make release-verify           # build and package the next version; nothing published
+#
+# Runs scripts/release.sh, the same script as `make release-local`. The
+# binaries are not code signed: Homebrew installs them, and none needs a macOS
+# privacy grant. The only secret is the tap deploy key, in the `release`
+# environment, which only `main` may deploy to, so no other branch can read it.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Part of the version to bump after the last tag"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Exact version (vX.Y.Z) instead of a bump; empty: bump"
+        required: false
+        default: ""
+      verify:
+        description: "Build and package, then stop: no tag, no release, no formula bump"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # release.sh pushes the tag and creates the GitHub release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 20
+    steps:
+      - name: Preflight
+        env:
+          REF: ${{ github.ref }}
+          HAVE_TAP: ${{ secrets.TAP_DEPLOY_KEY != '' }}
+        run: |
+          [[ $REF == refs/heads/main ]] || { echo "::error::releases run from main, not $REF"; exit 1; }
+          [[ $HAVE_TAP == true ]] || { echo "::error::secret TAP_DEPLOY_KEY (write deploy key on ramsrib/homebrew-tap) is not set in the release environment"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0     # tags: the next version follows the last one
+          fetch-tags: true
+
+      - name: Check out the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ramsrib/homebrew-tap
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}   # persisted, so bump-formula.sh can push
+          path: homebrew-tap
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false       # a release builds from nothing another run left behind
+
+      - name: Release
+        env:
+          BINARY: later
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+          VERIFY: ${{ inputs.verify && '1' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          TAP: ${{ github.workspace }}/homebrew-tap
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo homebrew-tap/ >> .git/info/exclude   # release.sh wants a clean tree
+          status=0
+          ./scripts/release.sh 2>&1 | tee "$RUNNER_TEMP/release.log" || status=$?
+          { echo '```'; grep -E '^(==>|✓|error:|    )' "$RUNNER_TEMP/release.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Keep the packages
+        if: inputs.verify
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          retention-days: 14

@@ -147,3 +147,8 @@ There is no scheduler. Due status is simply `now >= not_before` when a prompt ho
 JSON Lines keeps the queue transparent, portable, and easy to recover without introducing a database dependency. Writers use an advisory lock, preserve one backup generation, fsync a complete temporary file, and atomically rename it into place. Readers take no lock, so the per-prompt hot path never waits on a writer. A corrupt line is skipped without hiding the rest of the queue.
 
 Delivery is at least once: a due reminder continues to surface until it is marked done, advanced, or cancelled. That is preferable to silently losing a reminder after a best-effort delivery attempt.
+
+## Security
+
+Report a security problem privately, not in a public issue: see
+[SECURITY.md](SECURITY.md). Releases: [RELEASE.md](RELEASE.md).
