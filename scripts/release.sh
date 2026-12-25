@@ -141,6 +141,11 @@ done
 echo "==> artifacts"
 ( cd "$OUT" && ls -1 ./*.tar.gz | sed 's|\./|    |' )
 
+# The formula installs one archive per platform and a published release can't
+# gain files later, so only the full set is ever published.
+[[ "$PLATFORMS" == "darwin/arm64 darwin/amd64 linux/amd64 linux/arm64" || -n "${VERIFY:-}" ]] \
+  || { echo "error: PLATFORMS='$PLATFORMS' — a release publishes every platform the formula installs" >&2; exit 1; }
+
 if [[ -n "${VERIFY:-}" ]]; then
   echo "✓ verified $BINARY $VERSION: built and packaged; nothing tagged or published"
   exit 0
